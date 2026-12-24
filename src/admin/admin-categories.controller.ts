@@ -1,10 +1,12 @@
-import { Body, BadRequestException, Controller, Delete, Get, Param, Patch, Post, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { Body, BadRequestException, Controller, Delete, Get, Param, Patch, Post, UploadedFile, UseInterceptors, UseGuards } from '@nestjs/common';
+import { AdminKeyGuard } from '../auth/admin-key.guard';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { memoryStorage } from 'multer';
 import { CategoriesService } from '../categories/categories.service';
 import { CreateCategoryDto, UpdateCategoryDto } from '../categories/dto/category.dto';
 import { UploadsService } from '../uploads/uploads.service';
 
+@UseGuards(AdminKeyGuard)
 @Controller('admin/categories')
 export class AdminCategoriesController {
   constructor(

@@ -5,12 +5,15 @@ import {
   Get,
   Post,
   UploadedFile,
+  UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
+import { AdminKeyGuard } from '../auth/admin-key.guard';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { memoryStorage } from 'multer';
 import { UploadFolder, UploadsService } from './uploads.service';
 
+@UseGuards(AdminKeyGuard)
 @Controller('admin/uploads')
 export class AdminUploadsController {
   constructor(private readonly uploads: UploadsService) {}

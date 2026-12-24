@@ -39,6 +39,14 @@ pnpm seed         # nạp categories, products, vouchers
 | GET | `/api/admin/uploads/status` | S3 đã cấu hình? |
 | POST | `/api/admin/uploads` | Upload ảnh (`multipart`: `file`, `folder`) |
 
+**Route quản trị** (`/api/admin/*`, `/api/seed*`) cần header `x-admin-key: <ADMIN_API_KEY>`
+(guard `src/auth/admin-key.guard.ts`). Chưa đặt `ADMIN_API_KEY`: dev thì cho qua kèm cảnh báo,
+`NODE_ENV=production` thì trả 503. Ảnh của khách (tư vấn size) đi qua `POST /api/stylist/upload`, không cần khoá.
+
+```bash
+curl -X POST "http://localhost:8888/api/seed?force=true" -H "x-admin-key: $ADMIN_API_KEY"
+```
+
 Upload ảnh: `folder` = `products` \| `categories` \| `misc` → file lưu tại `s3://{bucket}/{S3_UPLOAD_PREFIX}/{folder}/...`
 
 ### Upload S3 — IAM & lỗi thường gặp

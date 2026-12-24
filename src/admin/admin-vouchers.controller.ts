@@ -1,7 +1,9 @@
-import { Body, Controller, Delete, Param, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Param, Patch, Post, UseGuards } from '@nestjs/common';
+import { AdminKeyGuard } from '../auth/admin-key.guard';
 import { VouchersService } from '../vouchers/vouchers.service';
 import { CreateVoucherDto, UpdateVoucherDto } from '../vouchers/dto/voucher.dto';
 
+@UseGuards(AdminKeyGuard)
 @Controller('admin/vouchers')
 export class AdminVouchersController {
   constructor(private readonly vouchersService: VouchersService) {}

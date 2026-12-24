@@ -1,6 +1,8 @@
-import { Controller, Post, Query } from '@nestjs/common';
+import { Controller, Post, Query, UseGuards } from '@nestjs/common';
+import { AdminKeyGuard } from '../auth/admin-key.guard';
 import { SeedService } from './seed.service';
 
+@UseGuards(AdminKeyGuard)
 @Controller('seed')
 export class SeedController {
   constructor(private readonly seedService: SeedService) {}

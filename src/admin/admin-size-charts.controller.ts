@@ -1,7 +1,9 @@
-import { Body, Controller, Delete, Param, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Param, Patch, Post, UseGuards } from '@nestjs/common';
+import { AdminKeyGuard } from '../auth/admin-key.guard';
 import { SizeChartsService } from '../size-charts/size-charts.service';
 import { CreateSizeChartDto, UpdateSizeChartDto } from '../size-charts/dto/size-chart.dto';
 
+@UseGuards(AdminKeyGuard)
 @Controller('admin/size-charts')
 export class AdminSizeChartsController {
   constructor(private readonly sizeChartsService: SizeChartsService) {}
