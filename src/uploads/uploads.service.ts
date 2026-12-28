@@ -1,85 +1,96 @@
 import {
   BadRequestException,
   Injectable,
+  Logger,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { randomBytes } from 'crypto';
-import { extname } from 'path';
+import { accessSync, constants, mkdirSync } from 'fs';
+import { mkdir, statfs, writeFile } from 'fs/promises';
+import { dirname, extname, join, resolve, sep } from 'path';
+import {
+  MEDIA_KEY_PREFIX,
+  MEDIA_ROUTE,
+  detectImage,
+  resolveMediaDir,
+} from './media-storage';
 
 export type UploadFolder = 'products' | 'categories' | 'misc' | 'stylist';
 
+const FOLDERS: UploadFolder[] = ['products', 'categories', 'misc', 'stylist'];
 const DEFAULT_MAX_BYTES = 5 * 1024 * 1024;
 const DEFAULT_MIMES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+/** Ngừng nhận ảnh khi đĩa còn ít hơn mức này, để upload không làm đầy đĩa của máy chủ. */
+const DEFAULT_MIN_FREE_BYTES = 1024 * 1024 * 1024;
 
-/** Giá trị mẫu trong AWS docs — không gọi S3 với key này */
-const PLACEHOLDER_ACCESS_KEY_IDS = new Set(['AKIAIOSFODNN7EXAMPLE']);
-
+/**
+ * Lưu ảnh trên đĩa của máy chủ (thư mục MEDIA_DIR), không dùng dịch vụ ngoài.
+ * File nằm tại `{MEDIA_DIR}/store/{folder}/{tên}` và có URL `{MEDIA_PUBLIC_BASE_URL}/store/{folder}/{tên}`.
+ */
 @Injectable()
 export class UploadsService {
-  private readonly client: S3Client | null;
-  private readonly configMessage: string | null;
-  private readonly bucket: string;
-  private readonly prefix: string;
+  private readonly logger = new Logger(UploadsService.name);
+  private readonly root: string;
   private readonly publicBase: string;
   private readonly maxBytes: number;
+  private readonly minFreeBytes: number;
   private readonly allowedMime: Set<string>;
+  private readonly configMessage: string | null;
 
   constructor(private readonly config: ConfigService) {
-    const region = this.config.get<string>('AWS_REGION')?.trim();
-    const accessKeyId = this.config.get<string>('AWS_ACCESS_KEY_ID')?.trim();
-    console.log('accessKeyId', accessKeyId);
-    const secretAccessKey = this.config.get<string>('AWS_SECRET_ACCESS_KEY')?.trim();
-    this.bucket = this.config.get<string>('S3_BUCKET_NAME') ?? '';
-    this.prefix = (this.config.get<string>('S3_UPLOAD_PREFIX') ?? 'store').replace(
-      /^\/|\/$/g,
-      ''
-    );
-    const cdnBase = this.config.get<string>('S3_CDN_BASE_URL')?.replace(/\/$/, '');
-    const publicBase = this.config.get<string>('S3_PUBLIC_BASE_URL')?.replace(/\/$/, '') ?? '';
-    this.publicBase = cdnBase || publicBase;
-
+    this.root = resolveMediaDir(this.config.get<string>('MEDIA_DIR'));
     this.maxBytes = Number(this.config.get('UPLOAD_MAX_BYTES') ?? DEFAULT_MAX_BYTES);
+    this.minFreeBytes = Number(
+      this.config.get('MEDIA_MIN_FREE_BYTES') ?? DEFAULT_MIN_FREE_BYTES
+    );
     const mimeList =
       this.config.get<string>('UPLOAD_ALLOWED_MIME')?.split(',').map((s) => s.trim()) ??
       DEFAULT_MIMES;
     this.allowedMime = new Set(mimeList.filter(Boolean));
 
-    if (!region || !accessKeyId || !secretAccessKey || !this.bucket || !this.publicBase) {
-      this.client = null;
-      this.configMessage =
-        'Thiếu biến môi trường: AWS_REGION, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, S3_BUCKET_NAME, S3_PUBLIC_BASE_URL trong backend/.env';
-    } else if (isPlaceholderAwsCredentials(accessKeyId, secretAccessKey)) {
-      this.client = null;
-      this.configMessage =
-        'AWS key đang là giá trị mẫu (AKIAIOSFODNN7EXAMPLE). Tạo IAM Access Key thật và ghi vào backend/.env, rồi restart API.';
+    const isProd = this.config.get<string>('NODE_ENV') === 'production';
+    const configuredBase = this.config
+      .get<string>('MEDIA_PUBLIC_BASE_URL')
+      ?.trim()
+      .replace(/\/$/, '');
+    // Dev: API tự phục vụ thư mục ảnh tại /media (xem main.ts).
+    const devBase = `http://localhost:${this.config.get('PORT') ?? 8888}${MEDIA_ROUTE}`;
+    this.publicBase = configuredBase || (isProd ? '' : devBase);
+
+    this.configMessage = this.checkConfig();
+    if (this.configMessage) {
+      this.logger.warn(`Upload ảnh đang tắt: ${this.configMessage}`);
     } else {
-      this.client = new S3Client({
-        region,
-        credentials: { accessKeyId, secretAccessKey },
-      });
-      this.configMessage = null;
+      this.logger.log(`Ảnh lưu tại ${this.root}, URL công khai ${this.publicBase}`);
     }
+  }
+
+  private checkConfig(): string | null {
+    if (!this.publicBase) {
+      return 'Thiếu MEDIA_PUBLIC_BASE_URL (vd. https://www.ten-mien.vn/media)';
+    }
+    try {
+      mkdirSync(this.root, { recursive: true });
+      accessSync(this.root, constants.W_OK);
+    } catch {
+      return `Không ghi được vào thư mục ảnh ${this.root} (kiểm tra MEDIA_DIR và quyền ghi)`;
+    }
+    return null;
   }
 
   isConfigured(): boolean {
-    return this.client !== null;
+    return this.configMessage === null;
   }
 
   getStatus(): { configured: boolean; message: string; publicBaseUrl?: string } {
-    if (this.client) {
-      return {
-        configured: true,
-        message: 'S3 upload sẵn sàng',
-        publicBaseUrl: this.publicBase,
-      };
+    if (this.configMessage) {
+      return { configured: false, message: this.configMessage };
     }
     return {
-      configured: false,
-      message:
-        this.configMessage ??
-        'S3 chưa cấu hình. Kiểm tra AWS_* và S3_* trong backend/.env',
+      configured: true,
+      message: 'Upload ảnh sẵn sàng (lưu trên máy chủ)',
+      publicBaseUrl: this.publicBase,
     };
   }
 
@@ -91,41 +102,41 @@ export class UploadsService {
     file: Express.Multer.File,
     folder: UploadFolder
   ): Promise<{ url: string; key: string }> {
-    if (!this.client) {
-      throw new ServiceUnavailableException(
-        'S3 chưa cấu hình. Kiểm tra AWS_* và S3_* trong backend/.env'
-      );
+    if (this.configMessage) {
+      throw new ServiceUnavailableException(`Upload ảnh chưa cấu hình. ${this.configMessage}`);
     }
     if (!file?.buffer?.length) {
       throw new BadRequestException('Không có file');
     }
-    if (file.size > this.maxBytes) {
+    if (file.buffer.length > this.maxBytes) {
       throw new BadRequestException(
         `File quá lớn (tối đa ${Math.round(this.maxBytes / 1024 / 1024)}MB)`
       );
     }
-    const mime = file.mimetype || 'application/octet-stream';
-    if (!this.allowedMime.has(mime)) {
-      throw new BadRequestException(`Định dạng không hỗ trợ: ${mime}`);
+    const detected = detectImage(file.buffer);
+    if (!detected) {
+      throw new BadRequestException('File không phải ảnh JPEG, PNG, WebP hoặc GIF');
+    }
+    if (!this.allowedMime.has(detected.mime)) {
+      throw new BadRequestException(`Định dạng không hỗ trợ: ${detected.mime}`);
     }
 
-    const safeFolder = ['products', 'categories', 'misc', 'stylist'].includes(folder)
-      ? folder
-      : 'misc';
-    const key = `${this.prefix}/${safeFolder}/${Date.now()}-${randomBytes(4).toString('hex')}-${safeFilename(file.originalname)}`;
+    const safeFolder = FOLDERS.includes(folder) ? folder : 'misc';
+    const name = `${Date.now()}-${randomBytes(4).toString('hex')}-${safeBasename(file.originalname)}${detected.ext}`;
+    const key = `${MEDIA_KEY_PREFIX}/${safeFolder}/${name}`;
+    const target = resolve(this.root, key);
+    if (!target.startsWith(join(this.root, MEDIA_KEY_PREFIX) + sep)) {
+      throw new BadRequestException('Tên file không hợp lệ');
+    }
 
     try {
-      await this.client.send(
-        new PutObjectCommand({
-          Bucket: this.bucket,
-          Key: key,
-          Body: file.buffer,
-          ContentType: mime,
-          CacheControl: 'public, max-age=31536000',
-        })
-      );
+      await mkdir(dirname(target), { recursive: true });
+      await this.assertFreeSpace(file.buffer.length);
+      await writeFile(target, file.buffer, { flag: 'wx', mode: 0o644 });
     } catch (err) {
-      throw mapS3UploadError(err);
+      if (err instanceof ServiceUnavailableException) throw err;
+      this.logger.error(`Ghi ảnh thất bại (${key}): ${err instanceof Error ? err.message : err}`);
+      throw new ServiceUnavailableException('Không lưu được ảnh trên máy chủ');
     }
 
     return { key, url: `${this.publicBase}/${key}` };
@@ -147,52 +158,29 @@ export class UploadsService {
       folder,
     );
   }
+
+  private async assertFreeSpace(incoming: number): Promise<void> {
+    if (this.minFreeBytes <= 0) return;
+    const fsStat = await statfs(this.root);
+    const free = Number(fsStat.bavail) * Number(fsStat.bsize);
+    if (free - incoming < this.minFreeBytes) {
+      this.logger.error(
+        `Từ chối upload: đĩa chỉ còn ${Math.round(free / 1024 / 1024)} MB trống`
+      );
+      throw new ServiceUnavailableException('Máy chủ sắp hết dung lượng lưu ảnh');
+    }
+  }
 }
 
-function isPlaceholderAwsCredentials(accessKeyId: string, secretAccessKey: string): boolean {
-  if (PLACEHOLDER_ACCESS_KEY_IDS.has(accessKeyId)) return true;
-  if (/example/i.test(accessKeyId) || /example/i.test(secretAccessKey)) return true;
-  return false;
-}
-
-function mapS3UploadError(err: unknown): ServiceUnavailableException {
-  const code =
-    err && typeof err === 'object' && 'name' in err
-      ? String((err as { name?: string }).name)
-      : err && typeof err === 'object' && 'Code' in err
-        ? String((err as { Code?: string }).Code)
-        : '';
-
-  if (code === 'InvalidAccessKeyId' || code === 'SignatureDoesNotMatch') {
-    return new ServiceUnavailableException(
-      'AWS Access Key / Secret không hợp lệ. Cập nhật AWS_ACCESS_KEY_ID và AWS_SECRET_ACCESS_KEY trong backend/.env (IAM user: quyền s3:PutObject trên bucket), sau đó restart API.'
-    );
-  }
-  if (code === 'AccessDenied' || code === 'AllAccessDisabled') {
-    return new ServiceUnavailableException(
-      'IAM không có quyền ghi S3. Gắn policy s3:PutObject (và ListBucket nếu cần) cho bucket store/.'
-    );
-  }
-  if (code === 'NoSuchBucket') {
-    return new ServiceUnavailableException(
-      'Bucket S3 không tồn tại hoặc sai region. Kiểm tra S3_BUCKET_NAME và AWS_REGION.'
-    );
-  }
-
-  const detail = err instanceof Error ? err.message : 'Lỗi không xác định';
-  return new ServiceUnavailableException(`Upload S3 thất bại: ${detail}`);
-}
-
-function safeFilename(original: string): string {
-  const ext = extname(original).toLowerCase().slice(0, 12);
-  const allowedExt = ['.jpg', '.jpeg', '.png', '.webp', '.gif'];
-  const safeExt = allowedExt.includes(ext) ? ext : '.jpg';
-  const base = original
-    .replace(extname(original), '')
+/** Tên file gốc → phần tên an toàn (không dấu, không ký tự lạ, không đuôi). */
+function safeBasename(original: string): string {
+  const name = original ?? '';
+  const base = name
+    .replace(extname(name), '')
     .normalize('NFD')
     .replace(/\p{M}/gu, '')
     .replace(/[^a-zA-Z0-9-_]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 80);
-  return `${base || 'image'}${safeExt}`;
+  return base || 'image';
 }

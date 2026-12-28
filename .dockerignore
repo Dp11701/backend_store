@@ -11,3 +11,5 @@ coverage
 *.log
 npm-debug.log*
 pnpm-debug.log*
+# Ảnh upload khi chạy dev
+media

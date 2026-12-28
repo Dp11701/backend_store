@@ -27,7 +27,11 @@ RUN pnpm install --frozen-lockfile --prod
 
 COPY --from=builder /app/dist ./dist
 
-RUN addgroup -S app && adduser -S app -G app
+# Thư mục ảnh upload. Gắn volume vào đây; volume mới sẽ nhận sẵn quyền của user app.
+ENV MEDIA_DIR=/data/media
+RUN addgroup -S app && adduser -S app -G app \
+  && mkdir -p /data/media && chown app:app /data/media
+VOLUME /data/media
 USER app
 
 EXPOSE 8888
