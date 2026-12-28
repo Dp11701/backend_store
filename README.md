@@ -35,7 +35,7 @@ pnpm seed         # nạp categories, products, vouchers
 | POST/PATCH/DELETE | `/api/admin/products` | CMS CRUD |
 | GET | `/api/admin/categories` | Danh sách danh mục (CMS) |
 | POST/PATCH/DELETE | `/api/admin/categories` | CMS CRUD |
-| POST/PATCH/DELETE | `/api/admin/vouchers` | CMS CRUD |
+| GET/POST/PATCH/DELETE | `/api/admin/vouchers` | CMS CRUD (GET: mọi voucher, kể cả riêng tư) |
 | GET | `/api/admin/uploads/status` | Upload ảnh đã sẵn sàng? |
 | POST | `/api/admin/uploads` | Upload ảnh (`multipart`: `file`, `folder`) |
 
@@ -73,4 +73,5 @@ dev là http://localhost:8888/cms/, production là `https://api.<tên-miền>/cm
 - Đăng nhập bằng `ADMIN_API_KEY`; khoá được gửi kèm mọi request qua header `x-admin-key`.
 - Sản phẩm: thêm, sửa, xoá, upload và sắp xếp ảnh (ảnh lớn được thu nhỏ về cạnh dài 2000px trên trình duyệt), lọc sản phẩm thiếu ảnh.
 - Danh mục: thêm, sửa, xoá, đổi ảnh. Đơn hàng: xem chi tiết, đổi trạng thái thanh toán và giao hàng.
-- Chưa có: voucher, bảng size (vẫn dùng API `/api/admin/vouchers`, `/api/admin/size-charts`).
+- Voucher: thêm, sửa, tắt/bật, xoá (danh sách đầy đủ lấy từ `GET /api/admin/vouchers`; `GET /api/vouchers` chỉ trả mã công khai còn hiệu lực).
+- Bảng size: thêm, sửa, xoá, đặt bảng mặc định, gắn theo danh mục.

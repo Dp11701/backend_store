@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Headers, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Headers, Param, Post } from '@nestjs/common';
 import { AuthService } from '../auth/auth.service';
 import { ValidateVoucherDto } from './dto/validate-voucher.dto';
 import { VouchersService } from './vouchers.service';
@@ -10,9 +10,10 @@ export class VouchersController {
     private readonly auth: AuthService,
   ) {}
 
+  /** Chỉ mã công khai còn hiệu lực. Danh sách đầy đủ nằm ở GET /admin/vouchers (cần khoá quản trị). */
   @Get()
-  list(@Query('all') all?: string) {
-    return all === 'true' ? this.vouchersService.findAll() : this.vouchersService.findActive();
+  list() {
+    return this.vouchersService.findActive();
   }
 
   /** Kiểm tra mã (min đơn, hết hạn, once-per-user) — gọi khi khách áp mã */

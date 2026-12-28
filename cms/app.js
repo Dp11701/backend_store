@@ -20,7 +20,9 @@
     categories: null,
     sizeCharts: [],
     orders: null,
-    editing: null, // { kind: 'product' | 'category', data, isNew }
+    vouchers: null,
+    chartsLoaded: false,
+    editing: null, // { kind: 'product' | 'category' | 'voucher' | 'chart', data, isNew }
     productFilter: { q: '', missingOnly: false },
     missing: new Set(), // id sản phẩm có ảnh chính không tải được
     openOrder: null,
@@ -124,7 +126,8 @@
     state.key = '';
     sessionStorage.removeItem(KEY_STORE);
     localStorage.removeItem(KEY_STORE);
-    state.products = state.categories = state.orders = null;
+    state.products = state.categories = state.orders = state.vouchers = null;
+    state.chartsLoaded = false;
     state.editing = null;
     renderLogin(message);
   }
@@ -164,7 +167,7 @@
   }
 
   // ── Khung chính ─────────────────────────────────────────────────────────────
-  const TABS = [['products', 'Sản phẩm'], ['categories', 'Danh mục'], ['orders', 'Đơn hàng']];
+  const TABS = [['products', 'Sản phẩm'], ['categories', 'Danh mục'], ['orders', 'Đơn hàng'], ['vouchers', 'Voucher'], ['charts', 'Bảng size']];
 
   function shell(content) {
     $app.replaceChildren(
@@ -190,22 +193,26 @@
           api('/products'), api('/admin/categories'), api('/size-charts').catch(() => []),
         ]);
         state.products = products; state.categories = categories; state.sizeCharts = charts || [];
+        state.chartsLoaded = true;
       } else if (what === 'categories' && (force || !state.categories)) {
         state.categories = await api('/admin/categories');
       } else if (what === 'orders' && (force || !state.orders)) {
         state.orders = await api('/admin/orders');
+      } else if (what === 'vouchers' && (force || !state.vouchers)) {
+        state.vouchers = await api('/admin/vouchers');
+      } else if (what === 'charts' && (force || !state.chartsLoaded)) {
+        const [charts, categories] = await Promise.all([api('/size-charts'), state.categories || api('/admin/categories')]);
+        state.sizeCharts = charts || []; state.categories = categories; state.chartsLoaded = true;
       }
     } catch (e) { toast(e.message, true); }
   }
 
   async function render() {
     if (!state.key) return renderLogin();
-    if (state.editing) return state.editing.kind === 'product' ? renderProductForm() : renderCategoryForm();
-    const need = state.tab === 'products' ? state.products : state.tab === 'categories' ? state.categories : state.orders;
-    if (!need) { shell(loading()); await load(state.tab); if (!state.key) return; }
-    if (state.tab === 'products') renderProducts();
-    else if (state.tab === 'categories') renderCategories();
-    else renderOrders();
+    if (state.editing) return FORMS[state.editing.kind]();
+    const ready = { products: state.products, categories: state.categories, orders: state.orders, vouchers: state.vouchers, charts: state.chartsLoaded }[state.tab];
+    if (!ready) { shell(loading()); await load(state.tab); if (!state.key) return; }
+    LISTS[state.tab]();
   }
 
   function start() { render(); }
@@ -605,6 +612,212 @@
         : h('div', { class: 'empty' }, 'Chưa có đơn hàng nào.'),
     ]);
   }
+
+  // ── Dùng chung cho các form nhỏ ─────────────────────────────────────────────
+  const toLocalInput = (iso) => { if (!iso) return ''; const t = new Date(iso); return new Date(t - t.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
+  const field = (label, control) => h('label', { class: 'field' }, h('span', {}, label), control);
+  const numOrNull = (v) => (v === '' || v == null ? null : Number(v));
+
+  async function afterSave(tab, message) {
+    toast(message);
+    state.editing = null;
+    shell(loading());
+    await load(tab, true);
+    render();
+  }
+
+  // ── Voucher ─────────────────────────────────────────────────────────────────
+  function voucherState(v) {
+    if (!v.isActive) return ['Đã tắt', 'bad'];
+    if (new Date(v.expiresAt) < new Date()) return ['Hết hạn', 'bad'];
+    if (v.maxUses != null && v.usedCount >= v.maxUses) return ['Hết lượt', 'bad'];
+    return ['Đang chạy', 'ok'];
+  }
+  const voucherValue = (v) => (v.discountType === 'percentage' ? `${v.discount}%` : vnd(v.discount));
+
+  function renderVouchers() {
+    const list = state.vouchers || [];
+    const rows = list.map((v) => {
+      const [label, cls] = voucherState(v);
+      return h('tr', {},
+        h('td', {}, h('strong', {}, v.code), h('div', { class: 'small muted' }, v.description || '')),
+        h('td', { class: 'num' }, voucherValue(v), h('div', { class: 'small muted' }, v.minPurchase ? `Đơn từ ${vnd(v.minPurchase)}` : 'Không cần đơn tối thiểu')),
+        h('td', { class: 'num' }, `${v.usedCount || 0}${v.maxUses != null ? ' / ' + v.maxUses : ''}`, h('div', { class: 'small muted' }, v.oncePerUser ? 'Mỗi khách 1 lần' : '')),
+        h('td', {}, fmtDate(v.expiresAt)),
+        h('td', {}, h('div', { class: 'badges', style: 'margin:0' }, h('span', { class: 'badge ' + cls }, label), h('span', { class: 'badge' }, v.isPublic ? 'Công khai' : 'Riêng tư'))),
+        h('td', { class: 'num' }, h('button', { class: 'btn sm', onclick: () => { state.editing = { kind: 'voucher', isNew: false, data: v }; render(); } }, 'Sửa')));
+    });
+    shell([
+      h('div', { class: 'head' }, h('h1', {}, 'Voucher'), h('span', { class: 'muted small' }, `${list.length} mã`),
+        h('button', { class: 'btn primary', onclick: () => {
+          const inAMonth = new Date(Date.now() + 30 * 864e5); inAMonth.setHours(23, 59, 0, 0);
+          state.editing = { kind: 'voucher', isNew: true, data: { id: 'v-' + Date.now(), code: '', description: '', discount: 10, discountType: 'percentage', minPurchase: null, maxUses: null, usedCount: 0, expiresAt: inAMonth.toISOString(), isActive: true, oncePerUser: false, isPublic: true } };
+          render();
+        } }, '+ Thêm voucher')),
+      list.length
+        ? h('div', { class: 'table-wrap' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Mã'), h('th', { class: 'num' }, 'Giảm'), h('th', { class: 'num' }, 'Đã dùng'), h('th', {}, 'Hết hạn'), h('th', {}, 'Trạng thái'), h('th', {}, ''))), h('tbody', {}, rows)))
+        : h('div', { class: 'empty' }, 'Chưa có voucher nào.'),
+    ]);
+  }
+
+  function renderVoucherForm() {
+    const { data: v, isNew } = state.editing;
+    const d = { ...v };
+    const saveBtn = h('button', { class: 'btn primary', type: 'submit' }, isNew ? 'Tạo voucher' : 'Lưu thay đổi');
+    const unit = h('span', {});
+    const paintUnit = () => { unit.textContent = d.discountType === 'percentage' ? 'Mức giảm (%)' : 'Mức giảm (₫)'; };
+    const check = (key, label) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!d[key], onchange: (e) => { d[key] = e.target.checked; } }), label);
+
+    async function save(e) {
+      e.preventDefault();
+      const code = (d.code || '').trim().toUpperCase();
+      const problems = [];
+      if (!/^[A-Z0-9_-]{3,30}$/.test(code)) problems.push('mã phải dài 3–30 ký tự, chỉ gồm chữ không dấu, số, gạch');
+      if (!(d.description || '').trim()) problems.push('thiếu mô tả');
+      if (!(Number(d.discount) > 0)) problems.push('mức giảm phải lớn hơn 0');
+      if (d.discountType === 'percentage' && Number(d.discount) > 100) problems.push('giảm theo % không quá 100');
+      if (!d.expiresAt) problems.push('thiếu ngày hết hạn');
+      if (problems.length) return toast('Chưa lưu được: ' + problems.join('; ') + '.', true);
+      const body = {
+        code, description: d.description.trim(), discount: Number(d.discount), discountType: d.discountType,
+        minPurchase: numOrNull(d.minPurchase), maxUses: numOrNull(d.maxUses), expiresAt: d.expiresAt,
+        isActive: !!d.isActive, oncePerUser: !!d.oncePerUser, isPublic: !!d.isPublic,
+      };
+      if (isNew) for (const k of ['minPurchase', 'maxUses']) if (body[k] === null) delete body[k];
+      saveBtn.disabled = true;
+      try {
+        if (isNew) await api('/admin/vouchers', { method: 'POST', body: { voucherId: d.id, ...body } });
+        else await api('/admin/vouchers/' + encodeURIComponent(d.id), { method: 'PATCH', body });
+        await afterSave('vouchers', isNew ? 'Đã tạo voucher.' : 'Đã lưu voucher.');
+      } catch (ex) { toast(ex.message, true); saveBtn.disabled = false; }
+    }
+    async function remove() {
+      if (!confirm(`Xoá hẳn voucher "${v.code}"? Muốn tạm ngừng thì bỏ tick "Đang bật" là đủ.`)) return;
+      try { await api('/admin/vouchers/' + encodeURIComponent(v.id), { method: 'DELETE' }); await afterSave('vouchers', 'Đã xoá voucher.'); }
+      catch (ex) { toast(ex.message, true); }
+    }
+
+    shell(h('form', { onsubmit: save },
+      h('div', { class: 'head' },
+        h('button', { class: 'btn', type: 'button', onclick: () => go('vouchers') }, '← Danh sách'),
+        h('h1', {}, isNew ? 'Thêm voucher' : v.code)),
+      h('div', { class: 'panel' }, h('div', { class: 'grid' },
+        h('div', { class: 'grid cols-2' },
+          field('Mã (khách nhập ở trang thanh toán)', h('input', { type: 'text', value: d.code, style: 'text-transform:uppercase', oninput: (e) => { d.code = e.target.value; } })),
+          field('Mô tả hiển thị cho khách', h('input', { type: 'text', value: d.description, oninput: (e) => { d.description = e.target.value; } }))),
+        h('div', { class: 'grid cols-3' },
+          field('Kiểu giảm', h('select', { onchange: (e) => { d.discountType = e.target.value; paintUnit(); } },
+            h('option', { value: 'percentage', selected: d.discountType === 'percentage' }, 'Theo phần trăm'),
+            h('option', { value: 'fixed', selected: d.discountType === 'fixed' }, 'Số tiền cố định'))),
+          h('label', { class: 'field' }, unit, h('input', { type: 'number', min: 0, value: d.discount ?? '', oninput: (e) => { d.discount = e.target.value; } })),
+          field('Đơn tối thiểu (₫, để trống = không cần)', h('input', { type: 'number', min: 0, step: 1000, value: d.minPurchase ?? '', oninput: (e) => { d.minPurchase = e.target.value; } }))),
+        h('div', { class: 'grid cols-3' },
+          field('Hết hạn lúc', h('input', { type: 'datetime-local', value: toLocalInput(d.expiresAt), oninput: (e) => { d.expiresAt = e.target.value ? new Date(e.target.value).toISOString() : ''; } })),
+          field('Số lượt tối đa (để trống = không giới hạn)', h('input', { type: 'number', min: 0, value: d.maxUses ?? '', oninput: (e) => { d.maxUses = e.target.value; } })),
+          field('Đã dùng', h('input', { type: 'text', value: String(d.usedCount || 0), disabled: true }))),
+        h('div', {}, check('isActive', 'Đang bật'), check('isPublic', 'Công khai (hiện trên trang; bỏ tick thì khách phải tự nhập mã)'), check('oncePerUser', 'Mỗi khách chỉ dùng 1 lần')))),
+      h('div', { class: 'sticky-actions' }, saveBtn,
+        h('button', { class: 'btn', type: 'button', onclick: () => go('vouchers') }, 'Huỷ'),
+        h('span', { class: 'spacer' }),
+        !isNew && h('button', { class: 'btn danger', type: 'button', onclick: remove }, 'Xoá voucher'))));
+    paintUnit();
+  }
+
+  // ── Bảng size ───────────────────────────────────────────────────────────────
+  const CHART_COLS = [['size', 'Size'], ['bust', 'Ngực (cm)'], ['waist', 'Eo (cm)'], ['hip', 'Hông (cm)'], ['heightMin', 'Cao từ (cm)'], ['heightMax', 'Cao đến (cm)']];
+
+  function renderCharts() {
+    const list = state.sizeCharts || [];
+    const catName = (slug) => ((state.categories || []).find((c) => c.slug === slug) || {}).name;
+    const rows = list.map((c) => h('tr', {},
+      h('td', {}, h('strong', {}, c.name), h('div', { class: 'small muted' }, c.description || '')),
+      h('td', {}, c.categorySlug ? (catName(c.categorySlug) || c.categorySlug) : h('span', { class: 'muted' }, '—')),
+      h('td', {}, (c.rows || []).map((r) => r.size).join(' · ')),
+      h('td', {}, c.isDefault && h('span', { class: 'badge ok' }, 'Mặc định')),
+      h('td', { class: 'num' }, h('button', { class: 'btn sm', onclick: () => { state.editing = { kind: 'chart', isNew: false, data: c }; render(); } }, 'Sửa'))));
+    shell([
+      h('div', { class: 'head' }, h('h1', {}, 'Bảng size'), h('span', { class: 'muted small' }, `${list.length} bảng`),
+        h('button', { class: 'btn primary', onclick: () => {
+          state.editing = { kind: 'chart', isNew: true, data: { id: 'sc-' + Date.now(), slug: '', name: '', categorySlug: '', description: '', isDefault: !list.length,
+            rows: ['S', 'M', 'L', 'XL'].map((size) => ({ size, bust: '', waist: '', hip: '', heightMin: '', heightMax: '' })) } };
+          render();
+        } }, '+ Thêm bảng size')),
+      h('p', { class: 'small muted', style: 'margin:-6px 0 14px' }, 'Sản phẩm dùng bảng size được gán riêng; nếu không có thì lấy bảng của danh mục, rồi tới bảng mặc định.'),
+      list.length
+        ? h('div', { class: 'table-wrap' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Tên'), h('th', {}, 'Danh mục'), h('th', {}, 'Các size'), h('th', {}, ''), h('th', {}, ''))), h('tbody', {}, rows)))
+        : h('div', { class: 'empty' }, 'Chưa có bảng size nào.'),
+    ]);
+  }
+
+  function renderChartForm() {
+    const { data: c, isNew } = state.editing;
+    const d = { ...c, rows: (c.rows || []).map((r) => ({ ...r })) };
+    let slugTouched = !isNew;
+    const slugInput = h('input', { type: 'text', value: d.slug, oninput: (e) => { slugTouched = true; d.slug = e.target.value; } });
+    const saveBtn = h('button', { class: 'btn primary', type: 'submit' }, isNew ? 'Tạo bảng size' : 'Lưu thay đổi');
+    const tbody = h('tbody', {});
+    function paintRows() {
+      tbody.replaceChildren(...d.rows.map((r, i) => h('tr', {},
+        CHART_COLS.map(([key]) => h('td', {}, h('input', key === 'size'
+          ? { type: 'text', value: r.size ?? '', style: 'min-width:70px', oninput: (e) => { r.size = e.target.value; } }
+          : { type: 'number', min: 0, step: 0.5, value: r[key] ?? '', style: 'min-width:80px', oninput: (e) => { r[key] = e.target.value; } }))),
+        h('td', { class: 'num' }, h('button', { class: 'btn ghost sm danger', type: 'button', onclick: () => { d.rows.splice(i, 1); paintRows(); } }, 'Bỏ')))));
+    }
+
+    async function save(e) {
+      e.preventDefault();
+      const problems = [];
+      if (!d.name.trim()) problems.push('thiếu tên');
+      if (!d.slug.trim()) problems.push('thiếu đường dẫn (slug)');
+      if (!d.rows.length) problems.push('cần ít nhất một dòng size');
+      const rows = d.rows.map((r) => ({ size: String(r.size || '').trim(), bust: Number(r.bust), waist: Number(r.waist), hip: Number(r.hip), heightMin: Number(r.heightMin), heightMax: Number(r.heightMax) }));
+      rows.forEach((r, i) => {
+        const raw = d.rows[i];
+        if (!r.size) problems.push(`dòng ${i + 1} thiếu tên size`);
+        else if (CHART_COLS.slice(1).some(([k]) => raw[k] === '' || raw[k] == null || !(r[k] >= 0))) problems.push(`size ${r.size} còn ô số đo trống`);
+        else if (r.heightMin > r.heightMax) problems.push(`size ${r.size}: "cao từ" lớn hơn "cao đến"`);
+      });
+      if (new Set(rows.map((r) => r.size.toUpperCase())).size !== rows.length) problems.push('có size bị trùng');
+      if (problems.length) return toast('Chưa lưu được: ' + problems.join('; ') + '.', true);
+      const body = { slug: slugify(d.slug), name: d.name.trim(), categorySlug: d.categorySlug || '', description: d.description || '', rows, isDefault: !!d.isDefault };
+      saveBtn.disabled = true;
+      try {
+        if (isNew) await api('/admin/size-charts', { method: 'POST', body: { sizeChartId: d.id, ...body } });
+        else await api('/admin/size-charts/' + encodeURIComponent(d.id), { method: 'PATCH', body });
+        await afterSave('charts', isNew ? 'Đã tạo bảng size.' : 'Đã lưu bảng size.');
+      } catch (ex) { toast(ex.message, true); saveBtn.disabled = false; }
+    }
+    async function remove() {
+      const used = (state.products || []).filter((p) => p.sizeChartId === c.id).length;
+      if (!confirm(`Xoá bảng size "${c.name}"?` + (used ? ` ${used} sản phẩm đang gán bảng này sẽ chuyển sang bảng của danh mục hoặc bảng mặc định.` : ''))) return;
+      try { await api('/admin/size-charts/' + encodeURIComponent(c.id), { method: 'DELETE' }); await afterSave('charts', 'Đã xoá bảng size.'); }
+      catch (ex) { toast(ex.message, true); }
+    }
+
+    shell(h('form', { onsubmit: save },
+      h('div', { class: 'head' },
+        h('button', { class: 'btn', type: 'button', onclick: () => go('charts') }, '← Danh sách'),
+        h('h1', {}, isNew ? 'Thêm bảng size' : c.name)),
+      h('div', { class: 'panel' }, h('div', { class: 'grid' },
+        h('div', { class: 'grid cols-3' },
+          field('Tên bảng', h('input', { type: 'text', value: d.name, oninput: (e) => { d.name = e.target.value; if (!slugTouched) { d.slug = slugify(d.name); slugInput.value = d.slug; } } })),
+          field('Đường dẫn (slug)', slugInput),
+          field('Áp cho danh mục', h('select', { onchange: (e) => { d.categorySlug = e.target.value; } },
+            [['', '— Không gắn danh mục —'], ...(state.categories || []).map((x) => [x.slug, x.name])].map(([val, label]) => h('option', { value: val, selected: (d.categorySlug || '') === val }, label))))),
+        field('Ghi chú', h('input', { type: 'text', value: d.description || '', oninput: (e) => { d.description = e.target.value; } })),
+        h('div', {}, h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!d.isDefault, onchange: (e) => { d.isDefault = e.target.checked; } }), 'Bảng mặc định (dùng khi sản phẩm và danh mục không có bảng riêng)')))),
+      h('div', { class: 'panel' }, h('h3', {}, 'Số đo theo size'),
+        h('div', { class: 'table-wrap' }, h('table', {}, h('thead', {}, h('tr', {}, CHART_COLS.map(([, label]) => h('th', {}, label)), h('th', {}, ''))), tbody)),
+        h('div', { style: 'margin-top:12px' }, h('button', { class: 'btn sm', type: 'button', onclick: () => { d.rows.push({ size: '', bust: '', waist: '', hip: '', heightMin: '', heightMax: '' }); paintRows(); } }, '+ Thêm dòng'))),
+      h('div', { class: 'sticky-actions' }, saveBtn,
+        h('button', { class: 'btn', type: 'button', onclick: () => go('charts') }, 'Huỷ'),
+        h('span', { class: 'spacer' }),
+        !isNew && h('button', { class: 'btn danger', type: 'button', onclick: remove }, 'Xoá bảng size'))));
+    paintRows();
+  }
+
+  const LISTS = { products: renderProducts, categories: renderCategories, orders: renderOrders, vouchers: renderVouchers, charts: renderCharts };
+  const FORMS = { product: renderProductForm, category: renderCategoryForm, voucher: renderVoucherForm, chart: renderChartForm };
 
   start();
 })();

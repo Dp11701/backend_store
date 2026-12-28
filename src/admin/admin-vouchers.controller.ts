@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Param, Patch, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
 import { AdminKeyGuard } from '../auth/admin-key.guard';
 import { VouchersService } from '../vouchers/vouchers.service';
 import { CreateVoucherDto, UpdateVoucherDto } from '../vouchers/dto/voucher.dto';
@@ -7,6 +7,12 @@ import { CreateVoucherDto, UpdateVoucherDto } from '../vouchers/dto/voucher.dto'
 @Controller('admin/vouchers')
 export class AdminVouchersController {
   constructor(private readonly vouchersService: VouchersService) {}
+
+  /** Mọi voucher, gồm cả mã riêng tư, đã tắt và hết hạn. */
+  @Get()
+  list() {
+    return this.vouchersService.findAll();
+  }
 
   @Post()
   create(@Body() dto: CreateVoucherDto) {
