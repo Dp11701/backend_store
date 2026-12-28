@@ -174,13 +174,22 @@ export class UploadsService {
 
 /** Tên file gốc → phần tên an toàn (không dấu, không ký tự lạ, không đuôi). */
 function safeBasename(original: string): string {
-  const name = original ?? '';
+  const name = decodeMultipartName(original ?? '');
   const base = name
     .replace(extname(name), '')
     .normalize('NFD')
     .replace(/\p{M}/gu, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
     .replace(/[^a-zA-Z0-9-_]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 80);
   return base || 'image';
+}
+
+/** multer đọc tên file theo latin1; tên tiếng Việt (UTF-8) phải giải mã lại mới bỏ dấu đúng. */
+function decodeMultipartName(name: string): string {
+  if (!/[\u0080-\u00ff]/.test(name) || /[^\u0000-\u00ff]/.test(name)) return name;
+  const decoded = Buffer.from(name, 'latin1').toString('utf8');
+  return decoded.includes('\ufffd') ? name : decoded;
 }

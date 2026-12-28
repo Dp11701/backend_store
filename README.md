@@ -65,4 +65,12 @@ Upload ảnh: `folder` = `products` \| `categories` \| `misc` → file lưu tạ
 
 Giỏ hàng vẫn xử lý **phía client** (Zustand + localStorage). API cung cấp dữ liệu sản phẩm đồng bộ.
 
-**CMS:** `pnpm dev:cms` → http://localhost:8080
+### Trang quản trị (`cms/`)
+
+Trang tĩnh (HTML + JS thuần, không cần build) do chính API phục vụ tại `/cms`:
+dev là http://localhost:8888/cms/, production là `https://api.<tên-miền>/cms/`.
+
+- Đăng nhập bằng `ADMIN_API_KEY`; khoá được gửi kèm mọi request qua header `x-admin-key`.
+- Sản phẩm: thêm, sửa, xoá, upload và sắp xếp ảnh (ảnh lớn được thu nhỏ về cạnh dài 2000px trên trình duyệt), lọc sản phẩm thiếu ảnh.
+- Danh mục: thêm, sửa, xoá, đổi ảnh. Đơn hàng: xem chi tiết, đổi trạng thái thanh toán và giao hàng.
+- Chưa có: voucher, bảng size (vẫn dùng API `/api/admin/vouchers`, `/api/admin/size-charts`).

@@ -26,6 +26,8 @@ COPY package.json pnpm-lock.yaml ./
 RUN pnpm install --frozen-lockfile --prod
 
 COPY --from=builder /app/dist ./dist
+# Trang quản trị tĩnh, API phục vụ tại /cms
+COPY cms ./cms
 
 # Thư mục ảnh upload. Gắn volume vào đây; volume mới sẽ nhận sẵn quyền của user app.
 ENV MEDIA_DIR=/data/media
