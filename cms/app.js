@@ -465,7 +465,7 @@
         saveBtn,
         h('button', { class: 'btn', type: 'button', onclick: () => go('products') }, 'Huỷ'),
         h('span', { class: 'spacer' }),
-        !isNew && h('a', { class: 'btn ghost', href: `https://www.${location.hostname.replace(/^api\./, '')}/san-pham/${p.slug}`, target: '_blank', rel: 'noopener' }, 'Xem trên trang ↗'),
+        !isNew && h('a', { class: 'btn ghost', href: `https://www.${location.hostname.replace(/^(api|admin)\./, '')}/san-pham/${p.slug}`, target: '_blank', rel: 'noopener' }, 'Xem trên trang ↗'),
         !isNew && h('button', { class: 'btn danger', type: 'button', onclick: remove }, 'Xoá sản phẩm'))));
     paintImages(); paintColors(); paintSizes();
   }
