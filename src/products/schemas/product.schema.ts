@@ -106,6 +106,10 @@ export class Product {
   @Prop({ default: false })
   isNew!: boolean;
 
+  /** Ghim lên đầu: đứng trước mọi sản phẩm khác ở thứ tự mặc định và trên thanh treo trang chủ. */
+  @Prop({ default: false })
+  pinned!: boolean;
+
   /** Bảng size cho tư vấn AI / PDP */
   @Prop()
   sizeChartId?: string;

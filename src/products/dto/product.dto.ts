@@ -129,6 +129,10 @@ export class CreateProductDto {
   isNew?: boolean;
 
   @IsOptional()
+  @IsBoolean()
+  pinned?: boolean;
+
+  @IsOptional()
   @IsString()
   sizeChartId?: string;
 
@@ -244,6 +248,10 @@ export class UpdateProductDto {
   @IsOptional()
   @IsBoolean()
   isNew?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  pinned?: boolean;
 
   @IsOptional()
   @IsString()

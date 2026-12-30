@@ -1,4 +1,4 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, Logger, NotFoundException, OnModuleInit } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, SortOrder } from 'mongoose';
 import { Product, ProductDocument } from './schemas/product.schema';
@@ -12,10 +12,32 @@ import {
 import { randomProductStats } from '../seed/product-stats.util';
 
 @Injectable()
-export class ProductsService {
+export class ProductsService implements OnModuleInit {
+  private readonly logger = new Logger(ProductsService.name);
+
   constructor(
     @InjectModel(Product.name) private readonly productModel: Model<ProductDocument>,
   ) {}
+
+  /**
+   * Products saved before `pinned` existed have no value for it, and MongoDB sorts a
+   * missing value below `false`: they would drop behind every product saved since.
+   * Give them the default once so the usual order holds. Does nothing on later starts.
+   */
+  async onModuleInit() {
+    try {
+      const res = await this.productModel.updateMany(
+        { pinned: { $exists: false } },
+        { $set: { pinned: false } },
+        { timestamps: false },
+      );
+      if (res.modifiedCount > 0) {
+        this.logger.log(`Set pinned=false on ${res.modifiedCount} existing products`);
+      }
+    } catch (err) {
+      this.logger.warn(`Could not backfill "pinned": ${(err as Error).message}`);
+    }
+  }
 
   private parseSaleDates(dto: {
     saleStartsAt?: string | null;
@@ -60,6 +82,7 @@ export class ProductsService {
       saleStartsAt: pricing.saleStartsAt,
       saleEndsAt: pricing.saleEndsAt,
       isNew: doc.isNew,
+      pinned: doc.pinned ?? false,
       sizeChartId: doc.sizeChartId,
       tryOnImage: doc.tryOnImage,
     };
@@ -115,7 +138,8 @@ export class ProductsService {
         return { sold: -1 };
       case 'featured':
       default:
-        return { sold: -1, rating: -1, createdAt: -1 };
+        // Pinned pieces lead; the rest keep the order they always had.
+        return { pinned: -1, sold: -1, rating: -1, createdAt: -1 };
     }
   }
 
@@ -233,6 +257,7 @@ export class ProductsService {
       saleStartsAt: doc.saleStartsAt ? new Date(doc.saleStartsAt).toISOString() : undefined,
       saleEndsAt: doc.saleEndsAt ? new Date(doc.saleEndsAt).toISOString() : undefined,
       isNew: doc.isNew,
+      pinned: doc.pinned ?? false,
       sizeChartId: doc.sizeChartId,
       tryOnImage: doc.tryOnImage,
     };
@@ -281,6 +306,7 @@ export class ProductsService {
       inStock: dto.inStock ?? true,
       isSale: dto.isSale ?? false,
       isNew: dto.isNew ?? false,
+      pinned: dto.pinned ?? false,
       saleStartsAt: saleDates.saleStartsAt ?? null,
       saleEndsAt: saleDates.saleEndsAt ?? null,
       sizeChartId: dto.sizeChartId,

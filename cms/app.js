@@ -258,6 +258,7 @@
           h('div', { class: 'badges' },
             cat && h('span', { class: 'badge' }, cat.name),
             p.isNew && h('span', { class: 'badge' }, 'Mới'),
+            p.pinned && h('span', { class: 'badge' }, 'Ghim'),
             p.isSale && h('span', { class: 'badge' }, 'Giảm giá'),
             p.inStock === false && h('span', { class: 'badge bad' }, 'Hết hàng'))));
     }
@@ -283,7 +284,7 @@
         id: 'pdp-' + Date.now(), slug: '', sku: '', title: '', categorySlug: (state.categories[0] || {}).slug || '',
         collection: '', price: 0, originalPrice: null, image: '', images: [], colors: [], sizes: [],
         description: '', material: '', origin: 'Việt Nam', lining: '', fit: '', modelHeight: '',
-        inStock: true, isSale: false, isNew: true, saleStartsAt: null, saleEndsAt: null, sizeChartId: '', tryOnImage: '',
+        inStock: true, isSale: false, isNew: true, pinned: false, saleStartsAt: null, saleEndsAt: null, sizeChartId: '', tryOnImage: '',
       },
     };
     render();
@@ -402,7 +403,7 @@
         sizes: d.sizes.map((s) => ({ size: s.size.trim(), available: s.available !== false })),
         description: d.description, material: d.material || '', origin: d.origin || '',
         lining: d.lining || '', fit: d.fit || '', modelHeight: d.modelHeight || '',
-        inStock: !!d.inStock, isSale: !!d.isSale, isNew: !!d.isNew,
+        inStock: !!d.inStock, isSale: !!d.isSale, isNew: !!d.isNew, pinned: !!d.pinned,
         saleStartsAt: d.saleStartsAt || null, saleEndsAt: d.saleEndsAt || null,
         sizeChartId: d.sizeChartId || '', tryOnImage: d.tryOnImage || '',
       };
@@ -450,7 +451,7 @@
           h('label', { class: 'field' }, h('span', {}, 'Mô tả'),
             h('textarea', { oninput: (e) => { d.description = e.target.value; } }, d.description || '')))),
       h('div', { class: 'panel' }, h('h3', {}, 'Trạng thái'),
-        h('div', {}, check('inStock', 'Còn hàng'), check('isNew', 'Hàng mới'), check('isSale', 'Đang giảm giá')),
+        h('div', {}, check('inStock', 'Còn hàng'), check('isNew', 'Hàng mới'), check('isSale', 'Đang giảm giá'), check('pinned', 'Ghim lên đầu trang chủ')),
         h('div', { class: 'grid cols-2', style: 'margin-top:14px' },
           when('saleStartsAt', 'Giảm giá từ (để trống = ngay)'), when('saleEndsAt', 'Giảm giá đến (để trống = không hạn)'))),
       h('div', { class: 'grid cols-2' },
