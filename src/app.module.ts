@@ -13,6 +13,7 @@ import { MailModule } from './mail/mail.module';
 import { NewsletterModule } from './newsletter/newsletter.module';
 import { SizeChartsModule } from './size-charts/size-charts.module';
 import { StylistModule } from './stylist/stylist.module';
+import { StorefrontModule } from './storefront/storefront.module';
 import { HealthController } from './health.controller';
 
 @Module({
@@ -45,6 +46,7 @@ import { HealthController } from './health.controller';
     AuthModule,
     OrdersModule,
     StylistModule,
+    StorefrontModule,
   ],
   controllers: [HealthController],
 })

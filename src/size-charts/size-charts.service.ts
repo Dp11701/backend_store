@@ -59,20 +59,19 @@ export class SizeChartsService {
 
   /** Chart gắn sản phẩm → category → default */
   async resolveForProduct(sizeChartId?: string | null, categorySlug?: string | null) {
-    if (sizeChartId) {
-      try {
-        return await this.findById(sizeChartId);
-      } catch {
-        /* fallback below */
-      }
-    }
-    if (categorySlug) {
-      const byCategory = await this.sizeChartModel
-        .findOne({ categorySlug })
-        .lean();
-      if (byCategory) return this.toDto(byCategory as SizeChartDocument);
-    }
-    return this.findDefault();
+    // One read for the whole fallback chain. There are only a handful of charts, and
+    // the old one-query-per-step version cost up to four round trips to answer 404.
+    const all = (await this.sizeChartModel
+      .find()
+      .sort({ createdAt: 1 })
+      .lean()) as SizeChartDocument[];
+    const pick =
+      (sizeChartId ? all.find((c) => c.sizeChartId === sizeChartId) : undefined) ??
+      (categorySlug ? all.find((c) => c.categorySlug === categorySlug) : undefined) ??
+      all.find((c) => c.isDefault) ??
+      all[0];
+    if (!pick) throw new NotFoundException('No size charts configured');
+    return this.toDto(pick);
   }
 
   async create(dto: CreateSizeChartDto) {
