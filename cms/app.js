@@ -284,7 +284,7 @@
         id: 'pdp-' + Date.now(), slug: '', sku: '', title: '', categorySlug: (state.categories[0] || {}).slug || '',
         collection: '', price: 0, originalPrice: null, image: '', images: [], colors: [], sizes: [],
         description: '', material: '', origin: 'Việt Nam', lining: '', fit: '', modelHeight: '',
-        inStock: true, isSale: false, isNew: true, pinned: false, saleStartsAt: null, saleEndsAt: null, sizeChartId: '', tryOnImage: '',
+        inStock: true, isSale: false, isNew: true, pinned: false, stock: 500, saleStartsAt: null, saleEndsAt: null, sizeChartId: '', tryOnImage: '',
       },
     };
     render();
@@ -314,8 +314,8 @@
 
     const text = (key, label, attrs) => h('label', { class: 'field' }, h('span', {}, label),
       h('input', { type: 'text', value: d[key] ?? '', oninput: (e) => { d[key] = e.target.value; }, ...attrs }));
-    const num = (key, label) => h('label', { class: 'field' }, h('span', {}, label),
-      h('input', { type: 'number', min: 0, step: 1000, value: d[key] ?? '', oninput: (e) => { d[key] = e.target.value === '' ? null : Number(e.target.value); } }));
+    const num = (key, label, step = 1000) => h('label', { class: 'field' }, h('span', {}, label),
+      h('input', { type: 'number', min: 0, step, value: d[key] ?? '', oninput: (e) => { d[key] = e.target.value === '' ? null : Number(e.target.value); } }));
     const check = (key, label) => h('label', { class: 'check' },
       h('input', { type: 'checkbox', checked: !!d[key], onchange: (e) => { d[key] = e.target.checked; } }), label);
     const toLocal = (iso) => { if (!iso) return ''; const t = new Date(iso); return new Date(t - t.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
@@ -404,6 +404,7 @@
         description: d.description, material: d.material || '', origin: d.origin || '',
         lining: d.lining || '', fit: d.fit || '', modelHeight: d.modelHeight || '',
         inStock: !!d.inStock, isSale: !!d.isSale, isNew: !!d.isNew, pinned: !!d.pinned,
+        stock: d.stock === '' || d.stock == null ? 500 : Math.max(0, Number(d.stock)),
         saleStartsAt: d.saleStartsAt || null, saleEndsAt: d.saleEndsAt || null,
         sizeChartId: d.sizeChartId || '', tryOnImage: d.tryOnImage || '',
       };
@@ -448,6 +449,8 @@
             select('categorySlug', 'Danh mục', [['', '— Không —'], ...(state.categories || []).map((c) => [c.slug, c.name])])),
           h('div', { class: 'grid cols-3' },
             num('price', 'Giá bán (₫)'), num('originalPrice', 'Giá gốc trước giảm (₫)'), text('collection', 'Bộ sưu tập')),
+          h('div', { class: 'grid cols-3' },
+            num('stock', 'Tồn kho (cái)', 1)),
           h('label', { class: 'field' }, h('span', {}, 'Mô tả'),
             h('textarea', { oninput: (e) => { d.description = e.target.value; } }, d.description || '')))),
       h('div', { class: 'panel' }, h('h3', {}, 'Trạng thái'),

@@ -106,6 +106,10 @@ export class Product {
   @Prop({ default: false })
   isNew!: boolean;
 
+  /** Số lượng còn trong kho. Mặc định 500 cho mỗi sản phẩm. */
+  @Prop({ default: 500, min: 0 })
+  stock!: number;
+
   /** Ghim lên đầu: đứng trước mọi sản phẩm khác ở thứ tự mặc định và trên thanh treo trang chủ. */
   @Prop({ default: false })
   pinned!: boolean;

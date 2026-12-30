@@ -67,6 +67,11 @@ export class CreateProductDto {
   @IsNumber()
   sold?: number;
 
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  stock?: number;
+
   @IsString()
   image!: string;
 
@@ -183,6 +188,11 @@ export class UpdateProductDto {
   @IsOptional()
   @IsNumber()
   sold?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  stock?: number;
 
   @IsOptional()
   @IsString()

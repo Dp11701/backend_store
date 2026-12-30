@@ -31,6 +31,12 @@ export class ProductsService implements OnModuleInit {
         { $set: { pinned: false } },
         { timestamps: false },
       );
+      // Same for the stock count, so every product has a real number to count down from.
+      await this.productModel.updateMany(
+        { stock: { $exists: false } },
+        { $set: { stock: 500 } },
+        { timestamps: false },
+      );
       if (res.modifiedCount > 0) {
         this.logger.log(`Set pinned=false on ${res.modifiedCount} existing products`);
       }
@@ -83,6 +89,7 @@ export class ProductsService implements OnModuleInit {
       saleEndsAt: pricing.saleEndsAt,
       isNew: doc.isNew,
       pinned: doc.pinned ?? false,
+      stock: doc.stock ?? 500,
       sizeChartId: doc.sizeChartId,
       tryOnImage: doc.tryOnImage,
     };
@@ -258,6 +265,7 @@ export class ProductsService implements OnModuleInit {
       saleEndsAt: doc.saleEndsAt ? new Date(doc.saleEndsAt).toISOString() : undefined,
       isNew: doc.isNew,
       pinned: doc.pinned ?? false,
+      stock: doc.stock ?? 500,
       sizeChartId: doc.sizeChartId,
       tryOnImage: doc.tryOnImage,
     };
@@ -307,6 +315,7 @@ export class ProductsService implements OnModuleInit {
       isSale: dto.isSale ?? false,
       isNew: dto.isNew ?? false,
       pinned: dto.pinned ?? false,
+      stock: dto.stock ?? 500,
       saleStartsAt: saleDates.saleStartsAt ?? null,
       saleEndsAt: saleDates.saleEndsAt ?? null,
       sizeChartId: dto.sizeChartId,
