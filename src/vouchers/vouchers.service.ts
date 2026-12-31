@@ -39,6 +39,7 @@ export class VouchersService {
       discount: doc.discount,
       discountType: doc.discountType,
       minPurchase: doc.minPurchase,
+      minItems: doc.minItems,
       maxUses: doc.maxUses,
       usedCount: doc.usedCount,
       expiresAt:
@@ -95,7 +96,16 @@ export class VouchersService {
   }
 
   /** Kiểm tra mã trước khi áp vào giỏ — có kiểm tra oncePerUser */
-  async validateForUser(code: string, userId: string | null, subtotal = 0) {
+  /**
+   * `itemCount` là tổng số lượng sản phẩm trong đơn. Khi không được gửi lên (trình duyệt còn
+   * giữ bản web cũ) thì điều kiện số sản phẩm được kiểm tra lại lúc tạo đơn.
+   */
+  async validateForUser(
+    code: string,
+    userId: string | null,
+    subtotal = 0,
+    itemCount?: number,
+  ) {
     const doc = await this.getActiveDoc(code);
     const voucher = this.toDto(doc);
 
@@ -123,6 +133,12 @@ export class VouchersService {
     if (doc.minPurchase && subtotal < doc.minPurchase) {
       throw new BadRequestException(
         `Đơn tối thiểu ${doc.minPurchase.toLocaleString('vi-VN')}đ để dùng mã này`,
+      );
+    }
+
+    if (doc.minItems && itemCount != null && itemCount < doc.minItems) {
+      throw new BadRequestException(
+        `Mã này áp dụng cho đơn từ ${doc.minItems} sản phẩm`,
       );
     }
 

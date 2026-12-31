@@ -27,6 +27,7 @@ export class VouchersController {
       dto.code,
       userId,
       dto.subtotal ?? 0,
+      dto.itemCount,
     );
   }
 

@@ -21,6 +21,10 @@ export class Voucher {
   @Prop()
   minPurchase?: number;
 
+  /** Số sản phẩm tối thiểu trong đơn (tính theo tổng số lượng) để dùng được mã. */
+  @Prop()
+  minItems?: number;
+
   @Prop()
   maxUses?: number;
 

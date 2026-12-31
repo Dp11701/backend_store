@@ -1,4 +1,4 @@
-import { IsNumber, IsOptional, IsString, Min } from 'class-validator';
+import { IsInt, IsNumber, IsOptional, IsString, Min } from 'class-validator';
 
 export class ValidateVoucherDto {
   @IsString()
@@ -8,4 +8,10 @@ export class ValidateVoucherDto {
   @IsNumber()
   @Min(0)
   subtotal?: number;
+
+  /** Tổng số lượng sản phẩm trong giỏ; cần cho các mã có điều kiện số sản phẩm. */
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  itemCount?: number;
 }

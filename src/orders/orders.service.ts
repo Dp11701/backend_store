@@ -44,6 +44,7 @@ export class OrdersService {
         dto.voucherCode,
         userId ?? null,
         dto.subtotal,
+        dto.items.reduce((sum, item) => sum + item.quantity, 0),
       );
       voucherCode = voucher.code;
       voucherDiscount = this.vouchers.calculateDiscount(voucher, dto.subtotal);

@@ -645,7 +645,7 @@
       const [label, cls] = voucherState(v);
       return h('tr', {},
         h('td', {}, h('strong', {}, v.code), h('div', { class: 'small muted' }, v.description || '')),
-        h('td', { class: 'num' }, voucherValue(v), h('div', { class: 'small muted' }, v.minPurchase ? `Đơn từ ${vnd(v.minPurchase)}` : 'Không cần đơn tối thiểu')),
+        h('td', { class: 'num' }, voucherValue(v), h('div', { class: 'small muted' }, [v.minPurchase ? `Đơn từ ${vnd(v.minPurchase)}` : '', v.minItems ? `Từ ${v.minItems} sản phẩm` : ''].filter(Boolean).join(', ') || 'Không cần đơn tối thiểu')),
         h('td', { class: 'num' }, `${v.usedCount || 0}${v.maxUses != null ? ' / ' + v.maxUses : ''}`, h('div', { class: 'small muted' }, v.oncePerUser ? 'Mỗi khách 1 lần' : '')),
         h('td', {}, fmtDate(v.expiresAt)),
         h('td', {}, h('div', { class: 'badges', style: 'margin:0' }, h('span', { class: 'badge ' + cls }, label), h('span', { class: 'badge' }, v.isPublic ? 'Công khai' : 'Riêng tư'))),
@@ -684,10 +684,10 @@
       if (problems.length) return toast('Chưa lưu được: ' + problems.join('; ') + '.', true);
       const body = {
         code, description: d.description.trim(), discount: Number(d.discount), discountType: d.discountType,
-        minPurchase: numOrNull(d.minPurchase), maxUses: numOrNull(d.maxUses), expiresAt: d.expiresAt,
+        minPurchase: numOrNull(d.minPurchase), minItems: numOrNull(d.minItems), maxUses: numOrNull(d.maxUses), expiresAt: d.expiresAt,
         isActive: !!d.isActive, oncePerUser: !!d.oncePerUser, isPublic: !!d.isPublic,
       };
-      if (isNew) for (const k of ['minPurchase', 'maxUses']) if (body[k] === null) delete body[k];
+      if (isNew) for (const k of ['minPurchase', 'minItems', 'maxUses']) if (body[k] === null) delete body[k];
       saveBtn.disabled = true;
       try {
         if (isNew) await api('/admin/vouchers', { method: 'POST', body: { voucherId: d.id, ...body } });
@@ -717,6 +717,7 @@
           field('Đơn tối thiểu (₫, để trống = không cần)', h('input', { type: 'number', min: 0, step: 1000, value: d.minPurchase ?? '', oninput: (e) => { d.minPurchase = e.target.value; } }))),
         h('div', { class: 'grid cols-3' },
           field('Hết hạn lúc', h('input', { type: 'datetime-local', value: toLocalInput(d.expiresAt), oninput: (e) => { d.expiresAt = e.target.value ? new Date(e.target.value).toISOString() : ''; } })),
+          field('Số sản phẩm tối thiểu trong đơn (để trống = không cần)', h('input', { type: 'number', min: 1, step: 1, value: d.minItems ?? '', oninput: (e) => { d.minItems = e.target.value; } })),
           field('Số lượt tối đa (để trống = không giới hạn)', h('input', { type: 'number', min: 0, value: d.maxUses ?? '', oninput: (e) => { d.maxUses = e.target.value; } })),
           field('Đã dùng', h('input', { type: 'text', value: String(d.usedCount || 0), disabled: true }))),
         h('div', {}, check('isActive', 'Đang bật'), check('isPublic', 'Công khai (hiện trên trang; bỏ tick thì khách phải tự nhập mã)'), check('oncePerUser', 'Mỗi khách chỉ dùng 1 lần')))),
