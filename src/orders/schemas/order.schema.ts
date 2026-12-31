@@ -42,6 +42,12 @@ export class Order {
 
   @Prop({ default: '' }) transferContent!: string;
   @Prop({ default: '' }) transactionRef!: string;
+
+  /** Lúc webhook thanh toán tới máy chủ. */
+  @Prop({ type: Date, default: null }) paidAt!: Date | null;
+
+  /** Lúc ngân hàng ghi nhận giao dịch, theo SePay. */
+  @Prop({ type: Date, default: null }) bankTransactionAt!: Date | null;
 }
 
 export const OrderSchema = SchemaFactory.createForClass(Order);

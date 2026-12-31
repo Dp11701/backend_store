@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { ConfigService } from '@nestjs/config';
@@ -22,8 +22,22 @@ interface SepayWebhookBody {
   accumulated?: number;
 }
 
+/**
+ * SePay gửi `transactionDate` dạng "YYYY-MM-DD HH:mm:ss" theo giờ Việt Nam.
+ * Trả về null nếu không đọc được, để không ghi nhầm thời điểm.
+ */
+function parseSepayDate(value: unknown): Date | null {
+  if (typeof value !== 'string') return null;
+  const m = value.trim().match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})$/);
+  if (!m) return null;
+  const d = new Date(`${m[1]}T${m[2]}+07:00`);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
 @Injectable()
 export class OrdersService {
+  private readonly logger = new Logger(OrdersService.name);
+
   constructor(
     @InjectModel(Order.name) private orderModel: Model<OrderDocument>,
     private config: ConfigService,
@@ -150,7 +164,17 @@ export class OrdersService {
     const order = await this.orderModel.findOne({ orderCode }).lean();
     if (!order || order.paymentStatus === 'paid') return { success: true };
 
-    if (body.transferAmount < order.total) return { success: true };
+    if (body.transferAmount < order.total) {
+      this.logger.warn(
+        `SePay: đơn ${orderCode} nhận ${body.transferAmount}, thiếu so với ${order.total}; chưa xác nhận`,
+      );
+      return { success: true };
+    }
+
+    // Hai mốc thời gian để biết khoảng chờ nằm ở đâu: lúc ngân hàng ghi nhận giao dịch
+    // (theo SePay) và lúc webhook tới máy chủ này.
+    const paidAt = new Date();
+    const bankTransactionAt = parseSepayDate(body.transactionDate);
 
     await this.orderModel.updateOne(
       { orderCode },
@@ -158,8 +182,15 @@ export class OrdersService {
         paymentStatus: 'paid',
         orderStatus: 'confirmed',
         transactionRef: body.referenceCode ?? body.code ?? '',
+        paidAt,
+        ...(bankTransactionAt ? { bankTransactionAt } : {}),
       },
     );
+
+    const sinceBank = bankTransactionAt
+      ? `${Math.round((paidAt.getTime() - bankTransactionAt.getTime()) / 1000)} giây sau giao dịch ngân hàng`
+      : 'không rõ giờ giao dịch ngân hàng';
+    this.logger.log(`SePay: xác nhận đơn ${orderCode} (${body.gateway ?? '?'}), webhook tới ${sinceBank}`);
 
     if (order.voucherCode && order.userId) {
       await this.vouchers.recordUsage(order.userId, order.voucherCode, orderCode);
